@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 
-# Determine the version from the latest git tag (e.g. "3.19.31"), falling
+# Determine the version from the latest git tag (e.g. "3.19.33"), falling
 # back to a static default when building from a source archive without
 # .git history (or when git isn't installed). This has to run before
 # project() below, since its VERSION argument needs a literal
 # MAJOR.MINOR.PATCH at parse time - it can't be computed afterwards.
-set(FREEIMAGE_VERSION_FALLBACK 3.19.31)
+set(FREEIMAGE_VERSION_FALLBACK 3.19.33)
 set(FREEIMAGE_VERSION_COMMITS 0)
 set(FREEIMAGE_VERSION_HASH "unknown")
 find_package(Git QUIET)
@@ -19,7 +19,7 @@ if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
         RESULT_VARIABLE FREEIMAGE_GIT_DESCRIBE_RESULT
     )
     if(FREEIMAGE_GIT_DESCRIBE_RESULT EQUAL 0)
-        # e.g. "3.19.31-45-ge32af9e" -> tag 3.19.31, 45 commits past it, hash ge32af9e
+        # e.g. "3.19.33-45-ge32af9e" -> tag 3.19.33, 45 commits past it, hash ge32af9e
         string(REGEX MATCH "^([0-9]+\\.[0-9]+\\.[0-9]+)-([0-9]+)-(g[0-9a-f]+)$" _fi_ver_match "${FREEIMAGE_GIT_DESCRIBE}")
         if(_fi_ver_match)
             set(FREEIMAGE_VERSION ${CMAKE_MATCH_1})
@@ -140,6 +140,7 @@ option(BUILD_JXR "Build JPEG-XR support" ${BUILD_JXR_DEFAULT})
 option(BUILD_TESTS "Build the test suite" OFF)
 option(FREEIMAGE_VS_ALL_PLATFORMS "Generate a portable Visual Studio solution for all Windows architectures" OFF)
 option(FREEIMAGE_OPENJPH_SIMD "Enable runtime-dispatched x86 SIMD in bundled OpenJPH" ON)
+option(FREEIMAGE_MSVC_VECTOR_ALGORITHMS "Allow MSVC STL manually vectorized algorithms" ON)
 option(FREEIMAGE_METADATA_STRIP "Build FREEIMAGE_STRIP and FreeImage_StripMetadata support" ON)
 option(BUILD_ZLIB "Build zlib from source or link" ON)
 option(BUILD_LIBPNG "Build libpng from source or link" ON)
@@ -177,6 +178,9 @@ option(USE_SYSTEM_ZLIB "Link against system zlib instead of the bundled copy" ${
 option(USE_SYSTEM_LIBPNG "Link against system libpng instead of the bundled copy" ${FREEIMAGE_SYSTEM_DEFAULT})
 option(USE_SYSTEM_LIBTIFF "Link against system libtiff instead of the bundled copy" ${FREEIMAGE_SYSTEM_DEFAULT})
 option(USE_SYSTEM_LIBJPEG "Link against system libjpeg instead of the bundled copy" ${FREEIMAGE_SYSTEM_DEFAULT})
+# Explicitly require libjpeg-turbo through its compatible libjpeg API. This
+# selects an installed library independently of the USE_SYSTEM_* defaults.
+option(USE_LIBJPEG_TURBO "Use installed libjpeg-turbo instead of bundled IJG libjpeg" OFF)
 option(USE_SYSTEM_LIBOPENJPEG "Link against system openjpeg instead of the bundled copy" ${FREEIMAGE_SYSTEM_DEFAULT})
 option(USE_SYSTEM_WEBP "Link against system libwebp instead of the bundled copy" ${FREEIMAGE_SYSTEM_DEFAULT})
 option(USE_SYSTEM_LIBRAWLITE "Link against system libraw instead of the bundled copy" ${FREEIMAGE_SYSTEM_DEFAULT})
@@ -312,16 +316,53 @@ set(FreeImage_SOURCES
     ./Source/FreeImageToolkit/Resize.cpp
     ./Source/CacheFile.h ./Source/FreeImage ./Source/FreeImage.h
     ./Source/FreeImageIO.h ./Source/MapIntrospector.h
-    ./Source/Metadata/FIRational.h ./Source/Metadata/FreeImageTag.h ./Source/Metadata/MetadataStrip.h ./Source/Plugin.h
+    ./Source/Metadata/FIRational.h ./Source/Metadata/FreeImageTag.h ./Source/Metadata/TagLibData.h ./Source/Metadata/MetadataStrip.h ./Source/Plugin.h
     ./Source/Quantizers.h ./Source/ToneMapping.h ./Source/Utilities.h ./TestAPI/TestSuite.h
 )
 
+if(USE_LIBJPEG_TURBO AND NOT BUILD_LIBJPEG)
+    message(FATAL_ERROR "USE_LIBJPEG_TURBO requires BUILD_LIBJPEG=ON")
+endif()
+
 if(BUILD_LIBJPEG)
-    if(USE_SYSTEM_LIBJPEG)
+    if(USE_SYSTEM_LIBJPEG OR USE_LIBJPEG_TURBO)
         find_package(JPEG REQUIRED)
+        if(USE_LIBJPEG_TURBO)
+            include(CMakePushCheckState)
+            include(CheckCSourceCompiles)
+            cmake_push_check_state(RESET)
+            set(CMAKE_REQUIRED_LIBRARIES JPEG::JPEG)
+            # Recheck when the user changes JPEG_INCLUDE_DIR/JPEG_LIBRARY
+            # in an existing build directory.
+            unset(FREEIMAGE_HAVE_LIBJPEG_TURBO CACHE)
+            check_c_source_compiles("
+                #include <stddef.h>
+                #include <stdio.h>
+                #include <jpeglib.h>
+                #ifndef LIBJPEG_TURBO_VERSION
+                #error libjpeg-turbo is required
+                #endif
+                int main(void) {
+                    struct jpeg_error_mgr err;
+                    jpeg_std_error(&err);
+                    return 0;
+                }" FREEIMAGE_HAVE_LIBJPEG_TURBO)
+            cmake_pop_check_state()
+            if(NOT FREEIMAGE_HAVE_LIBJPEG_TURBO)
+                message(FATAL_ERROR
+                    "USE_LIBJPEG_TURBO requires libjpeg-turbo headers and library. "
+                    "Set CMAKE_PREFIX_PATH to its installation prefix, or set "
+                    "JPEG_INCLUDE_DIR and JPEG_LIBRARY explicitly.")
+            endif()
+            message(STATUS "JPEG backend: libjpeg-turbo (${JPEG_LIBRARIES})")
+        else()
+            message(STATUS "JPEG backend: system libjpeg (${JPEG_LIBRARIES})")
+        endif()
+        message(STATUS "Lossless JPEG transforms are unavailable with an external JPEG library")
         list(APPEND FreeImage_LIBS JPEG::JPEG)
         add_definitions(-DFREEIMAGE_SYSTEM_LIBJPEG)
     else()
+        message(STATUS "JPEG backend: bundled IJG libjpeg")
         set(FreeImage_LIBJPEG_SRCS
             Source/LibJPEG/jaricom.c Source/LibJPEG/jcapimin.c
             Source/LibJPEG/jcapistd.c Source/LibJPEG/jcarith.c Source/LibJPEG/jccoefct.c
@@ -1470,6 +1511,13 @@ target_include_directories(${PROJECT_NAME} PUBLIC
 )
 
 # Preprocessor definitions
+if(MSVC AND NOT FREEIMAGE_MSVC_VECTOR_ALGORITHMS)
+    # All bundled codecs are compiled into this target. Propagate the same
+    # setting to C++ consumers: MSVC requires consistency across linked TUs.
+    # Leave the macro undefined when ON so the STL retains its platform defaults.
+    target_compile_definitions(${PROJECT_NAME} PUBLIC
+        $<$<COMPILE_LANGUAGE:CXX>:_USE_STD_VECTOR_ALGORITHMS=0>)
+endif()
 target_compile_definitions(${PROJECT_NAME} PUBLIC
     DISABLE_PERF_MEASUREMENT
     $<$<NOT:$<BOOL:${USE_SYSTEM_LIBOPENJPEG}>>:OPJ_STATIC>
@@ -1500,6 +1548,14 @@ endif()
 # Apple-specific settings
 if (APPLE)
     set_target_properties(${PROJECT_NAME} PROPERTIES XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH "NO")
+    # Platform/feature guards intentionally leave some bundled sources empty.
+    # Silence only libtool's empty-object warning when Xcode archives them.
+    # Ninja/Makefile generators may use ar, which rejects this libtool flag.
+    # Consumers that repack FreeImage.a need the same option on their target.
+    if(FREEIMAGE_STATIC AND CMAKE_GENERATOR STREQUAL "Xcode")
+        set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY
+            STATIC_LIBRARY_OPTIONS -no_warning_for_no_symbols)
+    endif()
     if(BUILD_PLATFORM_APPLE_IOS)
         set_target_properties(${PROJECT_NAME} PROPERTIES XCODE_ATTRIBUTE_GCC_THUMB_SUPPORT "NO")
     endif()

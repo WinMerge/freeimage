@@ -12,6 +12,7 @@ add_executable(MainTestSuite
     testPlugins.cpp
     testThumbnail.cpp
     testTools.cpp
+    testWebPSharpYUV.cpp
     testWrappedBuffer.cpp
 )
 
@@ -43,6 +44,20 @@ if (BUILD_TESTS)
     endif()
 
     add_test(NAME MainTestSuite WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/TestAPI COMMAND $<TARGET_FILE:MainTestSuite>)
+
+    # Compile TagLib directly to check private table invariants without
+    # exposing them through FreeImage's public API or linking its codecs.
+    add_executable(TagLibTest Metadata/TagLibTest.cpp)
+    target_include_directories(TagLibTest PRIVATE ${PROJECT_SOURCE_DIR}/Source)
+    target_compile_definitions(TagLibTest PRIVATE FREEIMAGE_LIB)
+    set_target_properties(TagLibTest PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED YES)
+    if(MSVC)
+        target_compile_options(TagLibTest PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(TagLibTest PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME TagLibTest COMMAND TagLibTest)
+    set_tests_properties(TagLibTest PROPERTIES TIMEOUT 60)
 
     add_executable(LargeFileTIFFTest testLargeFileTIFF.cpp)
     target_link_libraries(LargeFileTIFFTest PRIVATE FreeImage)
@@ -108,6 +123,39 @@ if (BUILD_TESTS)
     add_test(NAME RasWordLoopTest COMMAND RasWordLoopTest)
     set_tests_properties(RasWordLoopTest PROPERTIES TIMEOUT 10)
 
+    add_executable(HdrDimensionsTest testHdrDimensions.cpp)
+    target_link_libraries(HdrDimensionsTest PRIVATE FreeImage)
+    if(WIN32 AND NOT FREEIMAGE_STATIC)
+        add_custom_command(TARGET HdrDimensionsTest POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:FreeImage> $<TARGET_FILE_DIR:HdrDimensionsTest>
+            VERBATIM)
+    endif()
+    add_test(NAME HdrDimensionsTest COMMAND HdrDimensionsTest)
+    set_tests_properties(HdrDimensionsTest PROPERTIES TIMEOUT 10)
+
+    add_executable(WbmpTruncatedTest testWbmpTruncated.cpp)
+    target_link_libraries(WbmpTruncatedTest PRIVATE FreeImage)
+    if(WIN32 AND NOT FREEIMAGE_STATIC)
+        add_custom_command(TARGET WbmpTruncatedTest POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:FreeImage> $<TARGET_FILE_DIR:WbmpTruncatedTest>
+            VERBATIM)
+    endif()
+    add_test(NAME WbmpTruncatedTest COMMAND WbmpTruncatedTest)
+    set_tests_properties(WbmpTruncatedTest PROPERTIES TIMEOUT 5)
+
+    add_executable(PictTruncatedTest testPictTruncated.cpp)
+    target_link_libraries(PictTruncatedTest PRIVATE FreeImage)
+    if(WIN32 AND NOT FREEIMAGE_STATIC)
+        add_custom_command(TARGET PictTruncatedTest POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:FreeImage> $<TARGET_FILE_DIR:PictTruncatedTest>
+            VERBATIM)
+    endif()
+    add_test(NAME PictTruncatedTest COMMAND PictTruncatedTest)
+    set_tests_properties(PictTruncatedTest PROPERTIES TIMEOUT 5)
+
     add_executable(MemWritePositionTest testMemWritePosition.cpp)
     target_link_libraries(MemWritePositionTest PRIVATE FreeImage)
     if(WIN32 AND NOT FREEIMAGE_STATIC)
@@ -142,6 +190,39 @@ if(BUILD_TESTS AND BUILD_LIBOPENJPEG)
     endif()
     add_test(NAME J2KCallbacksTest COMMAND J2KCallbacksTest)
     set_tests_properties(J2KCallbacksTest PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTS AND BUILD_JXR)
+    add_executable(JxrMetadataCountTest testJxrMetadataCount.cpp)
+    target_link_libraries(JxrMetadataCountTest PRIVATE FreeImage)
+    if(WIN32 AND NOT FREEIMAGE_STATIC)
+        add_custom_command(TARGET JxrMetadataCountTest POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:FreeImage> $<TARGET_FILE_DIR:JxrMetadataCountTest>
+            VERBATIM)
+    endif()
+    add_test(NAME JxrMetadataCountTest COMMAND JxrMetadataCountTest)
+    set_tests_properties(JxrMetadataCountTest PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTS AND BUILD_JXR)
+    add_executable(JxrSignatureTest testJxrSignature.cpp)
+    target_link_libraries(JxrSignatureTest PRIVATE FreeImage)
+    if(WIN32 AND NOT FREEIMAGE_STATIC)
+        add_custom_command(TARGET JxrSignatureTest POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:FreeImage> $<TARGET_FILE_DIR:JxrSignatureTest>
+            VERBATIM)
+    endif()
+    add_test(NAME JxrSignatureTest COMMAND JxrSignatureTest)
+    set_tests_properties(JxrSignatureTest PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTS AND FREEIMAGE_STATIC AND FreeImage_ZLIB_SRCS)
+    add_executable(ZLibTest testZLib.cpp)
+    target_link_libraries(ZLibTest PRIVATE FreeImage)
+    add_test(NAME ZLibTest COMMAND ZLibTest)
+    set_tests_properties(ZLibTest PROPERTIES TIMEOUT 10)
 endif()
 
 # These tests call vendored codec APIs directly to create inputs that exercise

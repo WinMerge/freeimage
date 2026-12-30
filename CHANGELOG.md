@@ -2,6 +2,28 @@
 
 Release notes for this fork, newest first. The 3.19 line starts from upstream FreeImage 3.19.0 on SVN.
 
+## 3.19.33 — 13 Nov 2026
+
+Security fixes for JPEG XR, HDR, IFF, PICT and WBMP loading, and a SharpYUV WebP save flag.
+
+- Fix a heap buffer overflow when loading a crafted JPEG XR file built with `BUILD_JXR=ON`. `ReadBinaryData()` sized its buffer as `uCount + 2` in 32-bit arithmetic, so a metadata count of 0xFFFFFFFE or 0xFFFFFFFF wrapped to a 0 or 1 byte allocation while the stream was still asked for the full count. The count is now widened to `size_t` before the terminator room is added, and counts that would overflow `size_t` are rejected. Thanks to [marcellomaugeri](https://github.com/marcellomaugeri) for reporting this vulnerability. See the [report (GHSA-gwj3-px9g-x6gf)](https://github.com/danoli3/FreeImage/security/advisories/GHSA-gwj3-px9g-x6gf). Add `JxrMetadataCountTest`, which reproduces the overflow under AddressSanitizer without the fix.
+- Fix an out-of-bounds stack read when loading a crafted JPEG XR file built with `BUILD_JXR=ON`. `ReadContainer()` and `ReadWMIHeader()` read the two-byte container signature and the eight-byte codestream signature into stack buffers and passed them to `strstr()`, which needs a null terminator. File-controlled nonzero bytes removed the terminator, so the search ran past the buffer. Both signatures are now compared with `memcmp()` over their fixed length. Thanks to [marcellomaugeri](https://github.com/marcellomaugeri) for reporting these vulnerabilities. See the reports ([GHSA-2jrc-675j-96jw](https://github.com/danoli3/FreeImage/security/advisories/GHSA-2jrc-675j-96jw), [GHSA-994h-2f6q-8wh6](https://github.com/danoli3/FreeImage/security/advisories/GHSA-994h-2f6q-8wh6)). Add `JxrSignatureTest`, which reproduces both reads under AddressSanitizer without the fix.
+- Fix an infinite loop when loading a truncated PICT file: `Read8()` returned a synthetic zero at end of file, which the header-padding loop treated as padding forever. Reads that fail now stop parsing, and the QuickTime operation length is unsigned. Thanks to [michaelknap](https://github.com/michaelknap) for reporting this vulnerability. See the [report (GHSA-q9vw-fx7r-5qmp)](https://github.com/danoli3/FreeImage/security/advisories/GHSA-q9vw-fx7r-5qmp).
+- Fix an infinite loop when loading a WBMP file that ends inside the extension header: a failed read left the continuation bit set, so the parser never advanced. Every header read must now return its byte. Thanks to [michaelknap](https://github.com/michaelknap) for reporting this vulnerability. See the [report (GHSA-65pp-rfw7-4xq6)](https://github.com/danoli3/FreeImage/security/advisories/GHSA-65pp-rfw7-4xq6).
+- Fix an infinite loop when loading a crafted IFF file. A FORM size below the four-byte type, or a chunk larger than the remaining FORM, wrapped the unsigned size counter. FORM and chunk sizes, odd-length padding and offsets are now validated before chunks are skipped. Thanks to [michaelknap](https://github.com/michaelknap) for reporting this vulnerability. See the [report (GHSA-jxrm-w825-p3xp)](https://github.com/danoli3/FreeImage/security/advisories/GHSA-jxrm-w825-p3xp).
+- Fix an out-of-bounds heap write when loading a Radiance HDR file with a negative height or width. The header dimensions were parsed through signed `%d` into unsigned values and are now rejected unless positive. Thanks to [michaelknap](https://github.com/michaelknap) for reporting this vulnerability. See the [report (GHSA-hv6w-96fr-cc96)](https://github.com/danoli3/FreeImage/security/advisories/GHSA-hv6w-96fr-cc96).
+- Add the `WEBP_SHARPYUV` save flag for SharpYUV RGB to YUV conversion in lossy WebP. Combine it with a quality value.
+
+## 3.19.32 — 9 Nov 2026
+
+zlib 1.4, MSVC v142 packaging support and an optional libjpeg-turbo build.
+
+- Update bundled zlib from 1.3.2 to 1.4. (#270)
+- Harden the TagLib metadata constant tables: debug builds verify the tables are sorted, and lookups reject NULL keys and names. (#271)
+- Add `FREEIMAGE_MSVC_VECTOR_ALGORITHMS` and the `vs2019-v142`/`vs2022-v142` presets so a v142 application can link a package built with matching tools, and make the installed package report a toolset mismatch with repair instructions instead of failing at link time (#266). (#272)
+- Add `USE_LIBJPEG_TURBO` (default OFF) to build against a system libjpeg-turbo through the libjpeg API. Lossless JPEG transforms are unavailable in this mode. (#273)
+- Silence Apple libtool "has no symbols" warnings for static Xcode builds. (#274)
+
 ## 3.19.31 — Unreleased
 
 BMP RLE security fix and bundled OpenJPH update.
